@@ -17,12 +17,6 @@ async function loadJSON(url) {
 const timeKey = (q) => (q.time && Number.isFinite(q.time.sort) ? q.time.sort : null);
 const seq = (q) => String(q.setId || '') + String(q.no == null ? '' : q.no).padStart(4, '0');
 
-function normalizeStem(s) {
-  return String(s == null ? '' : s).replace(/\s+/g, '')
-    .replace(/\u201c/g, '"').replace(/\u201d/g, '"')
-    .replace(/\uff08/g, '(').replace(/\uff09/g, ')');
-}
-
 function sortByTime(list) {
   return list.sort((a, b) => {
     const ka = timeKey(a), kb = timeKey(b);
@@ -34,23 +28,13 @@ function sortByTime(list) {
 }
 
 function mergeSets(sets) {
-  const byStem = new Map();
-  const richness = (q) => (q.time ? 10 : 0) + Math.min(String(q.explain || '').length, 500) / 100 + ((q.options || []).length ? 2 : 0);
+  const byId = new Map();
   for (const s of sets) {
     for (const q of s.questions || []) {
-      const item = Object.assign({}, q, { setId: s.setId, setTitle: s.title || s.setId });
-      const key = item.type + '|' + normalizeStem(item.stem);
-      const prev = byStem.get(key);
-      if (!prev) { byStem.set(key, item); continue; }
-      if (richness(item) > richness(prev)) {
-        item.originIds = [...(prev.originIds || [prev.id]), prev.id];
-        byStem.set(key, item);
-      } else {
-        prev.originIds = [...(prev.originIds || [prev.id]), item.id];
-      }
+      byId.set(q.id, Object.assign({}, q, { setId: s.setId, setTitle: s.title || s.setId }));
     }
   }
-  return [...byStem.values()];
+  return [...byId.values()];
 }
 
 function applyCorrections(bank, corrections) {
@@ -67,25 +51,7 @@ function applyCorrections(bank, corrections) {
 const review = () => { try { return JSON.parse(localStorage.getItem(REVIEW_KEY) || '{}'); } catch (e) { return {}; } };
 const saveReview = (o) => localStorage.setItem(REVIEW_KEY, JSON.stringify(o));
 
-const CHAPTERS = [
-  { id: 'pre-1921', max: 192106, label: '1921\u5e74\u0037\u6708\u524d' },
-  { id: '1921-1949', max: 194909, label: '1921\u5e74\u0037\u6708\u20141949\u5e74\u0039\u6708' },
-  { id: '1949-1978', max: 197811, label: '1949\u5e74\u0031\u0030\u6708\u20141978\u5e74\u0031\u0031\u6708' },
-  { id: '1978-2012', max: 201210, label: '1978\u5e74\u0031\u0032\u6708\u20142012\u5e74\u0031\u0030\u6708' },
-  { id: '2012-now', max: 99999999, label: '2012\u5e74\u0031\u0031\u6708\u81f3\u4eca' }
-];
-function chapterLabel(q) {
-  const k = timeKey(q);
-  if (k === null) return '\u65f6\u95f4\u5f85\u786e\u8ba4';
-  for (const c of CHAPTERS) if (k <= c.max) return c.label;
-  return CHAPTERS[CHAPTERS.length - 1].label;
-}
-function chapterId(q) {
-  const k = timeKey(q);
-  if (k === null) return 'pending';
-  for (const c of CHAPTERS) if (k <= c.max) return c.id;
-  return CHAPTERS[CHAPTERS.length - 1].id;
-}
+const eraLabel = (sort) => Math.floor(Math.floor(sort / 10000) / 10) * 10 + '年代';
 
 function card(q) {
   const t = q.time && q.time.label
@@ -267,34 +233,19 @@ function render() {
   const undated = list.filter((q) => timeKey(q) === null);
 
   let html = '';
-  const buildToc = (arr, pending) => {
-    const counts = new Map();
-    for (const q of arr) { const id = chapterId(q); counts.set(id, (counts.get(id) || 0) + 1); }
-    let links = '';
-    for (const c of CHAPTERS) {
-      const n = counts.get(c.id) || 0;
-      links += n ? `<a class="chapter-link" href="#chapter-${c.id}">${c.label}<span>${n}</span></a>` : `<span class="chapter-link disabled">${c.label}<span>0</span></span>`;
+  if (view === 'timeline') {
+    let lastEra = '';
+    for (const q of dated) {
+      const e = eraLabel(timeKey(q));
+      if (e !== lastEra) { html += `<h2 class="era">${e}</h2>`; lastEra = e; }
+      html += card(q);
     }
-    if (pending.length) links += `<a class="chapter-link" href="#chapter-pending">\u65f6\u95f4\u5f85\u786e\u8ba4<span>${pending.length}</span></a>`;
-    return `<nav class="chapter-nav"><div class="chapter-nav-title">\u6309\u65f6\u95f4\u7ae0\u8282\u6d4f\u89c8</div><div class="chapter-links">${links}</div></nav>`;
-  };
-  const grouped = (arr) => {
-    let out = '';
-    for (const c of CHAPTERS) {
-      const items = arr.filter((q) => chapterId(q) === c.id);
-      if (!items.length) continue;
-      out += `<h2 class="era" id="chapter-${c.id}">${c.label}<span class="chapter-count">${items.length} \u9898</span></h2>`;
-      out += items.map(card).join('');
-    }
-    return out;
-  };
-  if (view === 'timeline' || TYPE[view] || view === 'review') {
-    html = buildToc(dated, undated) + grouped(dated);
   } else {
     html = dated.map(card).join('');
   }
   if (undated.length) {
-    html += `<h2 class="era" id="chapter-pending">\u65f6\u95f4\u5f85\u786e\u8ba4\uff08${undated.length} \u9898\uff09</h2>` + undated.map(card).join('');
+    html += `<h2 class="era">时间待定（${undated.length} 题，可在 corrections.json 补时间）</h2>`
+      + undated.map(card).join('');
   }
   if (!html) html = '<p class="empty">没有匹配的题目。</p>';
   $('#list').innerHTML = html;
