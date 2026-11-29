@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -30,16 +31,24 @@ def call(method, path, token, payload=None, accept="application/vnd.github+json"
     req.add_header("User-Agent", "dangke-publish")
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            body = resp.read().decode("utf-8")
-            return resp.status, (json.loads(body) if body.strip() else None)
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")
+    for attempt in range(6):
         try:
-            return e.code, json.loads(body)
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                body = resp.read().decode("utf-8")
+                return resp.status, (json.loads(body) if body.strip() else None)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            if e.code >= 500 and attempt < 5:
+                time.sleep(2 * (attempt + 1))
+                continue
+            try:
+                return e.code, json.loads(body)
+            except Exception:
+                return e.code, {"raw": body}
         except Exception:
-            return e.code, {"raw": body}
+            if attempt == 5:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
 def collect(root):
