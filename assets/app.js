@@ -14,7 +14,11 @@ async function loadJSON(url) {
   return r.json();
 }
 
-const timeKey = (q) => (q.time && Number.isFinite(q.time.sort) ? q.time.sort : null);
+const timeKey = (q) => {
+  const s = q && q.time && q.time.sort;
+  if (!Number.isFinite(s)) return null;
+  return s > 999999 ? Math.floor(s / 100) : s; // 兼容 YYYYMMDD 与 YYYYMM
+};
 const seq = (q) => String(q.setId || '') + String(q.no == null ? '' : q.no).padStart(4, '0');
 
 function normalizeStem(s) {
