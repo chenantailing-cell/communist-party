@@ -1,10 +1,12 @@
 /* 党课题库前端：manifest → 逐套读取 → 合并去重 → 应用订正 → 按历史时间排序 → 渲染 */
 const DATA = 'data/';
 const TYPE = { single: '单选题', multiple: '多选题', blank: '填空题', judge: '判断题', concept: '概念' };
-const TABS = ['single', 'multiple', 'blank', 'judge', 'concept', 'history', 'timeline', 'review'];
+const MISTAKE_TYPES = ['single', 'multiple', 'blank', 'judge'];
+const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'history', 'timeline', 'review'];
+// 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
 
-const state = { bank: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', q: '', ready: false };
+const state = { bank: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -91,6 +93,37 @@ function chapterId(q) {
   return CHAPTERS[CHAPTERS.length - 1].id;
 }
 
+function buildToc(arr, pending) {
+  const counts = new Map();
+  for (const q of arr) { const id = chapterId(q); counts.set(id, (counts.get(id) || 0) + 1); }
+  let links = '';
+  for (const c of CHAPTERS) {
+    const n = counts.get(c.id) || 0;
+    links += n ? `<a class="chapter-link" href="#chapter-${c.id}">${c.label}<span>${n}</span></a>` : `<span class="chapter-link disabled">${c.label}<span>0</span></span>`;
+  }
+  if (pending.length) links += `<a class="chapter-link" href="#chapter-pending">时间待确认<span>${pending.length}</span></a>`;
+  return `<nav class="chapter-nav"><div class="chapter-nav-title">按时间章节浏览</div><div class="chapter-links">${links}</div></nav>`;
+}
+
+function groupByChapter(arr) {
+  let out = '';
+  for (const c of CHAPTERS) {
+    const items = arr.filter((q) => chapterId(q) === c.id);
+    if (!items.length) continue;
+    out += `<h2 class="era" id="chapter-${c.id}">${c.label}<span class="chapter-count">${items.length} 题</span></h2>`;
+    out += items.map(card).join('');
+  }
+  return out;
+}
+
+function questionListHTML(dated, undated) {
+  let html = buildToc(dated, undated) + groupByChapter(dated);
+  if (undated.length) {
+    html += `<h2 class="era" id="chapter-pending">时间待确认（${undated.length} 题）</h2>` + undated.map(card).join('');
+  }
+  return html;
+}
+
 function card(q) {
   const t = q.time && q.time.label
     ? `<span class="badge" title="${esc(q.time.note || '')}">${esc(q.time.label)}</span>`
@@ -98,6 +131,10 @@ function card(q) {
   const opts = (q.options || []).length
     ? `<ul class="opts">${q.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
   const marked = !!review()[q.id];
+  let markLabel = marked ? '已记入错题' : '记入错题';
+  if (marked && (state.view === 'mistakes' || state.view === 'review')) {
+    markLabel = state.view === 'review' ? '移出待复习' : '移出错题';
+  }
   return `<article class="card" data-id="${esc(q.id)}">
   <div class="meta">${t}<span class="badge">${TYPE[q.type] || q.type}</span><span>${esc(q.setId)} · 第 ${esc(q.no)} 题</span></div>
   <p class="stem">${esc(q.stem)}</p>${opts}
@@ -106,7 +143,7 @@ function card(q) {
     <p class="explain">${esc(q.explain)}</p>
     ${q.time && q.time.note ? `<p class="note">时间注记：${esc(q.time.note)}</p>` : ''}
   </details>
-  <button class="mark${marked ? ' on' : ''}">${marked ? '已标记复习' : '标记复习'}</button>
+  <button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出错题合集' : '答错或拿不准时记入错题合集'}">${markLabel}</button>
 </article>`;
 }
 
@@ -234,6 +271,83 @@ function renderConcepts() {
   renderConceptLesson();
 }
 
+function mistakeCounts() {
+  const r = review();
+  const counts = {};
+  for (const t of MISTAKE_TYPES) counts[t] = state.bank.filter((q) => q.type === t && r[q.id]).length;
+  return counts;
+}
+
+function renderMistakeIndex() {
+  const counts = mistakeCounts();
+  const total = MISTAKE_TYPES.reduce((n, t) => n + counts[t], 0);
+  const intro = total
+    ? `共 ${total} 题错题，按四种题型归集；做题时点卡片上的「记入错题」即可收录。`
+    : '还没有错题。做题时点卡片上的「记入错题」，答错或拿不准的题就会收进这里，再按题型回看。';
+  let html = `<p class="history-intro">${esc(intro)}</p><div class="lesson-index">`;
+  MISTAKE_TYPES.forEach((t, i) => {
+    const n = counts[t];
+    html += `<button class="lesson-item${n ? '' : ' empty'}" data-mtype="${t}">
+      <span class="lesson-no">${String(i + 1).padStart(2, '0')}</span>
+      <span class="lesson-title">${esc(TYPE[t])}</span>
+      <span class="lesson-count">${n} 题</span>
+      <span class="lesson-arrow">›</span>
+    </button>`;
+  });
+  html += '</div>';
+  $('#list').innerHTML = html;
+  $('#list').querySelectorAll('.lesson-item').forEach((btn) => {
+    btn.onclick = () => {
+      state.mistakeType = btn.dataset.mtype;
+      state.q = '';
+      $('#q').value = '';
+      render();
+      window.scrollTo({ top: 0 });
+    };
+  });
+  stats();
+}
+
+function renderMistakeType() {
+  const t = state.mistakeType;
+  const r = review();
+  let list = state.bank.filter((q) => q.type === t && r[q.id]);
+  if (state.q) {
+    const k = state.q.toLowerCase();
+    list = list.filter((q) => [q.stem, q.answer, q.explain, (q.options || []).join(' '), (q.tags || []).join(' ')]
+      .join(' ').toLowerCase().includes(k));
+  }
+  sortByTime(list);
+  const dated = list.filter((q) => timeKey(q) !== null);
+  const undated = list.filter((q) => timeKey(q) === null);
+  const head = `<div class="lesson-bar">
+    <button class="back" id="back-mistakes">← 返回题型</button>
+    <h2>${esc(TYPE[t] || t)}错题</h2>
+    <span class="lesson-total">${list.length} 题</span>
+  </div>`;
+  let body;
+  if (!list.length) {
+    body = `<p class="empty">${state.q ? '没有匹配的错题。' : '这一题型还没有错题。做题时点卡片上的「记入错题」即可收录。'}</p>`;
+  } else {
+    body = questionListHTML(dated, undated);
+  }
+  $('#list').innerHTML = head + body;
+  $('#back-mistakes').onclick = () => {
+    state.mistakeType = null;
+    state.q = '';
+    $('#q').value = '';
+    render();
+    window.scrollTo({ top: 0 });
+  };
+  bindMarks();
+  stats();
+}
+
+function renderMistakes() {
+  if (state.mistakeType == null) { renderMistakeIndex(); return; }
+  renderMistakeType();
+}
+
 function bindMarks() {
   $('#list').querySelectorAll('.mark').forEach((btn) => {
     btn.onclick = () => {
@@ -251,16 +365,21 @@ function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   if (!state.ready) { $('#list').innerHTML = '<p class="empty">正在加载题库…</p>'; return; }
   const onConceptIndex = view === 'concept' && state.conceptLesson == null;
+  const onMistakeIndex = view === 'mistakes' && state.mistakeType == null;
   const onHistory = view === 'history';
-  $('#q').disabled = onConceptIndex;
+  $('#q').disabled = onConceptIndex || onMistakeIndex;
   $('#q').placeholder = onConceptIndex
     ? '选择课程后可搜索'
-    : (onHistory ? '搜索时间 / 地点 / 人物 / 事件 / 影响' : '搜索题干 / 答案 / 解析 / 概念 / 关键词');
+    : onMistakeIndex
+      ? '选择题型后可搜索'
+      : (onHistory ? '搜索时间 / 地点 / 人物 / 事件 / 影响' : '搜索题干 / 答案 / 解析 / 概念 / 关键词');
   if (view === 'concept') { renderConcepts(); return; }
+  if (view === 'mistakes') { renderMistakes(); return; }
   if (view === 'history') { renderHistory(); return; }
   let list = state.bank.slice();
   if (TYPE[view]) list = list.filter((q) => q.type === view);
-  if (view === 'review') { const r = review(); list = list.filter((q) => r[q.id]); }
+  const markedIds = review();
+  if (view === 'review') list = list.filter((q) => markedIds[q.id]);
   if (state.q) {
     const k = state.q.toLowerCase();
     list = list.filter((q) => [q.stem, q.answer, q.explain, (q.options || []).join(' '), (q.tags || []).join(' ')]
@@ -271,36 +390,15 @@ function render() {
   const undated = list.filter((q) => timeKey(q) === null);
 
   let html = '';
-  const buildToc = (arr, pending) => {
-    const counts = new Map();
-    for (const q of arr) { const id = chapterId(q); counts.set(id, (counts.get(id) || 0) + 1); }
-    let links = '';
-    for (const c of CHAPTERS) {
-      const n = counts.get(c.id) || 0;
-      links += n ? `<a class="chapter-link" href="#chapter-${c.id}">${c.label}<span>${n}</span></a>` : `<span class="chapter-link disabled">${c.label}<span>0</span></span>`;
-    }
-    if (pending.length) links += `<a class="chapter-link" href="#chapter-pending">\u65f6\u95f4\u5f85\u786e\u8ba4<span>${pending.length}</span></a>`;
-    return `<nav class="chapter-nav"><div class="chapter-nav-title">\u6309\u65f6\u95f4\u7ae0\u8282\u6d4f\u89c8</div><div class="chapter-links">${links}</div></nav>`;
-  };
-  const grouped = (arr) => {
-    let out = '';
-    for (const c of CHAPTERS) {
-      const items = arr.filter((q) => chapterId(q) === c.id);
-      if (!items.length) continue;
-      out += `<h2 class="era" id="chapter-${c.id}">${c.label}<span class="chapter-count">${items.length} \u9898</span></h2>`;
-      out += items.map(card).join('');
-    }
-    return out;
-  };
-  if (view === 'timeline' || TYPE[view] || view === 'review') {
-    html = buildToc(dated, undated) + grouped(dated);
+  if (!list.length) {
+    const noneYet = view === 'review' && !state.q && !state.bank.some((q) => markedIds[q.id]);
+    html = `<p class="empty">${noneYet ? '还没有记入错题的题目。' : '没有匹配的题目。'}</p>`;
   } else {
-    html = dated.map(card).join('');
+    if (view === 'review') {
+      html = '<p class="history-intro">已记入错题的题目，按时间排列。点「移出待复习」可取消标记。</p>';
+    }
+    html += questionListHTML(dated, undated);
   }
-  if (undated.length) {
-    html += `<h2 class="era" id="chapter-pending">\u65f6\u95f4\u5f85\u786e\u8ba4\uff08${undated.length} \u9898\uff09</h2>` + undated.map(card).join('');
-  }
-  if (!html) html = '<p class="empty">没有匹配的题目。</p>';
   $('#list').innerHTML = html;
   bindMarks();
   stats();
@@ -308,10 +406,11 @@ function render() {
 
 function stats() {
   const undated = state.bank.filter((q) => timeKey(q) === null).length;
-  const marked = Object.keys(review()).length;
+  const r = review();
+  const marked = state.bank.filter((q) => r[q.id]).length;
   const cn = state.concepts.length;
   const hn = state.history.length;
-  $('#stats').textContent = `共 ${state.bank.length} 题 · ${cn} 条概念 · ${hn} 条党史 · ${state.sets.length} 套 · 时间待定 ${undated} 题 · 已标记复习 ${marked} 个`;
+  $('#stats').textContent = `共 ${state.bank.length} 题 · ${cn} 条概念 · ${hn} 条党史 · ${state.sets.length} 套 · 时间待定 ${undated} 题 · 已记错题 ${marked} 题`;
   $('#sets').textContent = state.sets.length
     ? '已并入：' + state.sets.map((s) => `${s.setId}（${(s.questions || []).length} 题）`).join('、')
       + (cn ? `；概念：${(state.conceptDoc && state.conceptDoc.lessons ? state.conceptDoc.lessons.length : 0)}/11 课（${cn} 条）` : '')
@@ -354,6 +453,7 @@ function initNav() {
     if (!b) return;
     state.view = b.dataset.view;
     if (state.view === 'concept') { state.conceptLesson = null; state.q = ''; $('#q').value = ''; }
+    if (state.view === 'mistakes') { state.mistakeType = null; state.q = ''; $('#q').value = ''; }
     location.hash = state.view;
     render();
   };
@@ -363,6 +463,7 @@ function initNav() {
     if (TABS.includes(h)) {
       state.view = h;
       if (h === 'concept') { state.conceptLesson = null; state.q = ''; $('#q').value = ''; }
+      if (h === 'mistakes') { state.mistakeType = null; state.q = ''; $('#q').value = ''; }
       render();
     }
   });
