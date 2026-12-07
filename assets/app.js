@@ -6,7 +6,7 @@ const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'hi
 // 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
 
-const state = { bank: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
+const state = { bank: [], mistakes: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -94,6 +94,7 @@ function chapterId(q) {
 }
 
 function buildToc(arr, pending) {
+  if (!arr.length && !pending.length) return '';
   const counts = new Map();
   for (const q of arr) { const id = chapterId(q); counts.set(id, (counts.get(id) || 0) + 1); }
   let links = '';
@@ -116,8 +117,11 @@ function groupByChapter(arr) {
   return out;
 }
 
-function questionListHTML(dated, undated) {
+function questionListHTML(dated, undated, curated = []) {
   let html = buildToc(dated, undated) + groupByChapter(dated);
+  if (curated.length) {
+    html += `<h2 class="era" id="chapter-curated">错题录入（${curated.length} 题）</h2>` + curated.map(card).join('');
+  }
   if (undated.length) {
     html += `<h2 class="era" id="chapter-pending">时间待确认（${undated.length} 题）</h2>` + undated.map(card).join('');
   }
@@ -125,9 +129,11 @@ function questionListHTML(dated, undated) {
 }
 
 function card(q) {
-  const t = q.time && q.time.label
-    ? `<span class="badge" title="${esc(q.time.note || '')}">${esc(q.time.label)}</span>`
-    : `<span class="badge muted">时间待定</span>`;
+  const t = q.curated
+    ? `<span class="badge muted">错题录入</span>`
+    : q.time && q.time.label
+      ? `<span class="badge" title="${esc(q.time.note || '')}">${esc(q.time.label)}</span>`
+      : `<span class="badge muted">时间待定</span>`;
   const opts = (q.options || []).length
     ? `<ul class="opts">${q.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
   const marked = !!review()[q.id];
@@ -135,15 +141,21 @@ function card(q) {
   if (marked && (state.view === 'mistakes' || state.view === 'review')) {
     markLabel = state.view === 'review' ? '移出待复习' : '移出错题';
   }
+  const meta = q.curated
+    ? `<span>第 ${esc(q.no)} 题</span>`
+    : `<span>${esc(q.setId)} · 第 ${esc(q.no)} 题</span>`;
+  const actions = q.curated
+    ? `<span class="badge muted" title="按答题截图录入，只记正确答案">仅记正确答案</span>`
+    : `<button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出错题合集' : '答错或拿不准时记入错题合集'}">${markLabel}</button>`;
   return `<article class="card" data-id="${esc(q.id)}">
-  <div class="meta">${t}<span class="badge">${TYPE[q.type] || q.type}</span><span>${esc(q.setId)} · 第 ${esc(q.no)} 题</span></div>
+  <div class="meta">${t}<span class="badge">${TYPE[q.type] || q.type}</span>${meta}</div>
   <p class="stem">${esc(q.stem)}</p>${opts}
   <details><summary>答案与解析</summary>
     <p class="answer">答案：${esc(q.answer)}</p>
-    <p class="explain">${esc(q.explain)}</p>
+    ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ''}
     ${q.time && q.time.note ? `<p class="note">时间注记：${esc(q.time.note)}</p>` : ''}
   </details>
-  <button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出错题合集' : '答错或拿不准时记入错题合集'}">${markLabel}</button>
+  ${actions}
 </article>`;
 }
 
@@ -271,10 +283,25 @@ function renderConcepts() {
   renderConceptLesson();
 }
 
+function allMistakes() {
+  const marked = review();
+  const out = [];
+  const seen = new Set();
+  const push = (q, curated) => {
+    const key = (q.type || '') + '|' + normalizeStem(q.stem);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(curated ? { ...q, curated: true } : q);
+  };
+  for (const q of state.mistakes || []) push(q, true);
+  for (const q of state.bank) if (marked[q.id]) push(q, false);
+  return out;
+}
+
 function mistakeCounts() {
-  const r = review();
+  const all = allMistakes();
   const counts = {};
-  for (const t of MISTAKE_TYPES) counts[t] = state.bank.filter((q) => q.type === t && r[q.id]).length;
+  for (const t of MISTAKE_TYPES) counts[t] = all.filter((q) => q.type === t).length;
   return counts;
 }
 
@@ -282,7 +309,7 @@ function renderMistakeIndex() {
   const counts = mistakeCounts();
   const total = MISTAKE_TYPES.reduce((n, t) => n + counts[t], 0);
   const intro = total
-    ? `共 ${total} 题错题，按四种题型归集；做题时点卡片上的「记入错题」即可收录。`
+    ? `共 ${total} 题错题（录入 + 标记），按四种题型归集；点题型查看。`
     : '还没有错题。做题时点卡片上的「记入错题」，答错或拿不准的题就会收进这里，再按题型回看。';
   let html = `<p class="history-intro">${esc(intro)}</p><div class="lesson-index">`;
   MISTAKE_TYPES.forEach((t, i) => {
@@ -310,16 +337,17 @@ function renderMistakeIndex() {
 
 function renderMistakeType() {
   const t = state.mistakeType;
-  const r = review();
-  let list = state.bank.filter((q) => q.type === t && r[q.id]);
+  let list = allMistakes().filter((q) => q.type === t);
   if (state.q) {
     const k = state.q.toLowerCase();
     list = list.filter((q) => [q.stem, q.answer, q.explain, (q.options || []).join(' '), (q.tags || []).join(' ')]
       .join(' ').toLowerCase().includes(k));
   }
-  sortByTime(list);
-  const dated = list.filter((q) => timeKey(q) !== null);
-  const undated = list.filter((q) => timeKey(q) === null);
+  const curated = list.filter((q) => q.curated);
+  const markedList = list.filter((q) => !q.curated);
+  sortByTime(markedList);
+  const dated = markedList.filter((q) => timeKey(q) !== null);
+  const undated = markedList.filter((q) => timeKey(q) === null);
   const head = `<div class="lesson-bar">
     <button class="back" id="back-mistakes">← 返回题型</button>
     <h2>${esc(TYPE[t] || t)}错题</h2>
@@ -329,7 +357,7 @@ function renderMistakeType() {
   if (!list.length) {
     body = `<p class="empty">${state.q ? '没有匹配的错题。' : '这一题型还没有错题。做题时点卡片上的「记入错题」即可收录。'}</p>`;
   } else {
-    body = questionListHTML(dated, undated);
+    body = questionListHTML(dated, undated, curated);
   }
   $('#list').innerHTML = head + body;
   $('#back-mistakes').onclick = () => {
@@ -376,28 +404,31 @@ function render() {
   if (view === 'concept') { renderConcepts(); return; }
   if (view === 'mistakes') { renderMistakes(); return; }
   if (view === 'history') { renderHistory(); return; }
-  let list = state.bank.slice();
+  let list = view === 'review' ? allMistakes() : state.bank.slice();
   if (TYPE[view]) list = list.filter((q) => q.type === view);
-  const markedIds = review();
-  if (view === 'review') list = list.filter((q) => markedIds[q.id]);
   if (state.q) {
     const k = state.q.toLowerCase();
     list = list.filter((q) => [q.stem, q.answer, q.explain, (q.options || []).join(' '), (q.tags || []).join(' ')]
       .join(' ').toLowerCase().includes(k));
+  }
+  let curated = [];
+  if (view === 'review') {
+    curated = list.filter((q) => q.curated);
+    list = list.filter((q) => !q.curated);
   }
   sortByTime(list);
   const dated = list.filter((q) => timeKey(q) !== null);
   const undated = list.filter((q) => timeKey(q) === null);
 
   let html = '';
-  if (!list.length) {
-    const noneYet = view === 'review' && !state.q && !state.bank.some((q) => markedIds[q.id]);
+  if (!list.length && !curated.length) {
+    const noneYet = view === 'review' && !state.q;
     html = `<p class="empty">${noneYet ? '还没有记入错题的题目。' : '没有匹配的题目。'}</p>`;
   } else {
     if (view === 'review') {
-      html = '<p class="history-intro">已记入错题的题目，按时间排列。点「移出待复习」可取消标记。</p>';
+      html = '<p class="history-intro">已记入错题的题目，按时间排列；录入题只记正确答案。</p>';
     }
-    html += questionListHTML(dated, undated);
+    html += questionListHTML(dated, undated, curated);
   }
   $('#list').innerHTML = html;
   bindMarks();
@@ -406,8 +437,7 @@ function render() {
 
 function stats() {
   const undated = state.bank.filter((q) => timeKey(q) === null).length;
-  const r = review();
-  const marked = state.bank.filter((q) => r[q.id]).length;
+  const marked = allMistakes().length;
   const cn = state.concepts.length;
   const hn = state.history.length;
   $('#stats').textContent = `共 ${state.bank.length} 题 · ${cn} 条概念 · ${hn} 条党史 · ${state.sets.length} 套 · 时间待定 ${undated} 题 · 已记错题 ${marked} 题`;
@@ -433,6 +463,9 @@ async function boot() {
   let historyDoc = null;
   try { historyDoc = await loadJSON(DATA + 'history.json'); } catch (e) { console.warn('无 history.json'); }
   const history = (historyDoc && historyDoc.events) || [];
+  let mistakesDoc = null;
+  try { mistakesDoc = await loadJSON(DATA + 'mistakes.json'); } catch (e) { console.warn('无 mistakes.json'); }
+  const mistakes = (mistakesDoc && mistakesDoc.questions) || [];
   sets.sort((a, b) => String(a.setId).localeCompare(String(b.setId)));
   const bank = mergeSets(sets);
   const n = applyCorrections(bank, corrections);
@@ -440,8 +473,9 @@ async function boot() {
   state.bank = bank; state.sets = sets; state.corrections = corrections;
   state.concepts = concepts; state.conceptDoc = conceptDoc;
   state.history = history; state.historyDoc = historyDoc;
+  state.mistakes = mistakes;
   state.ready = true;
-  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史，应用订正 ${n} 条`);
+  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length} 条错题录入，应用订正 ${n} 条`);
   render();
 }
 
