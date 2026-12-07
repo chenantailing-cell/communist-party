@@ -5,8 +5,10 @@ const MISTAKE_TYPES = ['single', 'multiple', 'blank', 'judge'];
 const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'history', 'timeline', 'review'];
 // 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
+// 每道错题的答错次数，按题目 id 存本地；默认 1 次。
+const WRONG_KEY = 'dangke.wrong.v1';
 
-const state = { bank: [], mistakes: [], mistakes2: [], mistakes3: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
+const state = { bank: [], mistakes: [], mistakes2: [], mistakes3: [], mistakes4: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -72,6 +74,9 @@ function applyCorrections(bank, corrections) {
 
 const review = () => { try { return JSON.parse(localStorage.getItem(REVIEW_KEY) || '{}'); } catch (e) { return {}; } };
 const saveReview = (o) => localStorage.setItem(REVIEW_KEY, JSON.stringify(o));
+const wrongCounts = () => { try { return JSON.parse(localStorage.getItem(WRONG_KEY) || '{}'); } catch (e) { return {}; } };
+const saveWrongCounts = (o) => localStorage.setItem(WRONG_KEY, JSON.stringify(o));
+const wrongCount = (id) => { const n = wrongCounts()[id]; return Number.isFinite(n) ? n : 1; };
 
 const CHAPTERS = [
   { id: 'pre-1921', max: 192106, label: '1921\u5e74\u0037\u6708\u524d' },
@@ -149,9 +154,18 @@ function card(q) {
   const meta = q.curated
     ? `<span>第 ${esc(q.no)} 题</span>`
     : `<span>${esc(q.setId)} · 第 ${esc(q.no)} 题</span>`;
-  const actions = q.curated
+  const markBtn = q.curated
     ? `<span class="badge muted" title="按答题截图录入，只记正确答案">仅记正确答案</span>`
     : `<button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出错题合集' : '答错或拿不准时记入错题合集'}">${markLabel}</button>`;
+  const n = wrongCount(q.id);
+  const counter = (state.view === 'mistakes' || state.view === 'review')
+    ? `<span class="wrong" title="答错次数；点 − / +1 调整">
+      <span>错误</span><b>${n}</b><span>次</span>
+      <button class="count-btn" data-delta="-1" title="减少一次">−</button>
+      <button class="count-btn plus" data-delta="1" title="再错一次，+1">+1</button>
+    </span>`
+    : '';
+  const actions = `<div class="card-actions">${markBtn}${counter}</div>`;
   return `<article class="card" data-id="${esc(q.id)}">
   <div class="meta">${t}<span class="badge">${TYPE[q.type] || q.type}</span>${meta}</div>
   <p class="stem">${esc(q.stem)}</p>${opts}
@@ -300,6 +314,7 @@ function allMistakes() {
   for (const q of state.mistakes || []) pushCurated(q);
   for (const q of state.mistakes2 || []) pushCurated(q);
   for (const q of state.mistakes3 || []) pushCurated(q);
+  for (const q of state.mistakes4 || []) pushCurated(q);
   const seen = new Set(curatedKeys);
   for (const q of state.bank) {
     if (!marked[q.id]) continue;
@@ -411,6 +426,20 @@ function bindMarks() {
       render();
     };
   });
+  $('#list').querySelectorAll('.count-btn').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = btn.closest('.card').dataset.id;
+      const delta = Number(btn.dataset.delta) || 0;
+      const dict = wrongCounts();
+      const cur = Number.isFinite(dict[id]) ? dict[id] : 1;
+      dict[id] = Math.max(1, cur + delta);
+      saveWrongCounts(dict);
+      const num = btn.closest('.wrong') && btn.closest('.wrong').querySelector('b');
+      if (num) num.textContent = dict[id];
+    };
+  });
 }
 
 function render() {
@@ -497,6 +526,9 @@ async function boot() {
   let mistakes3Doc = null;
   try { mistakes3Doc = await loadJSON(DATA + 'mistakes3.json'); } catch (e) { console.warn('无 mistakes3.json'); }
   const mistakes3 = ((mistakes3Doc && mistakes3Doc.questions) || []).map((q) => ({ ...q, batch: 3 }));
+  let mistakes4Doc = null;
+  try { mistakes4Doc = await loadJSON(DATA + 'mistakes4.json'); } catch (e) { console.warn('无 mistakes4.json'); }
+  const mistakes4 = ((mistakes4Doc && mistakes4Doc.questions) || []).map((q) => ({ ...q, batch: 4 }));
   sets.sort((a, b) => String(a.setId).localeCompare(String(b.setId)));
   const bank = mergeSets(sets);
   const n = applyCorrections(bank, corrections);
@@ -504,9 +536,9 @@ async function boot() {
   state.bank = bank; state.sets = sets; state.corrections = corrections;
   state.concepts = concepts; state.conceptDoc = conceptDoc;
   state.history = history; state.historyDoc = historyDoc;
-  state.mistakes = mistakes; state.mistakes2 = mistakes2; state.mistakes3 = mistakes3;
+  state.mistakes = mistakes; state.mistakes2 = mistakes2; state.mistakes3 = mistakes3; state.mistakes4 = mistakes4;
   state.ready = true;
-  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length + mistakes3.length} 条错题录入，应用订正 ${n} 条`);
+  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length + mistakes3.length + mistakes4.length} 条错题录入，应用订正 ${n} 条`);
   render();
 }
 
