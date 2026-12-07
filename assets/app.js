@@ -8,7 +8,7 @@ const REVIEW_KEY = 'dangke.review.v1';
 // 每道错题的答错次数，按题目 id 存本地；默认 1 次。
 const WRONG_KEY = 'dangke.wrong.v1';
 
-const state = { bank: [], mistakes: [], mistakes2: [], mistakes3: [], mistakes4: [], mistakes5: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
+const state = { bank: [], mistakes: [], mistakes2: [], mistakes3: [], mistakes4: [], mistakes5: [], mistakes6: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -124,7 +124,7 @@ function groupByChapter(arr) {
 
 function questionListHTML(dated, undated, curatedGroups = []) {
   let html = buildToc(dated, undated) + groupByChapter(dated);
-  const marks = ['①', '②', '③', '④', '⑤'];
+  const marks = ['①', '②', '③', '④', '⑤', '⑥'];
   for (const g of curatedGroups) {
     if (!g.items.length) continue;
     const label = curatedGroups.length > 1
@@ -316,6 +316,7 @@ function allMistakes() {
   for (const q of state.mistakes3 || []) pushCurated(q);
   for (const q of state.mistakes4 || []) pushCurated(q);
   for (const q of state.mistakes5 || []) pushCurated(q);
+  for (const q of state.mistakes6 || []) pushCurated(q);
   const seen = new Set(curatedKeys);
   for (const q of state.bank) {
     if (!marked[q.id]) continue;
@@ -533,6 +534,9 @@ async function boot() {
   let mistakes5Doc = null;
   try { mistakes5Doc = await loadJSON(DATA + 'mistakes5.json'); } catch (e) { console.warn('无 mistakes5.json'); }
   const mistakes5 = ((mistakes5Doc && mistakes5Doc.questions) || []).map((q) => ({ ...q, batch: 5 }));
+  let mistakes6Doc = null;
+  try { mistakes6Doc = await loadJSON(DATA + 'mistakes6.json'); } catch (e) { console.warn('无 mistakes6.json'); }
+  const mistakes6 = ((mistakes6Doc && mistakes6Doc.questions) || []).map((q) => ({ ...q, batch: 6 }));
   sets.sort((a, b) => String(a.setId).localeCompare(String(b.setId)));
   const bank = mergeSets(sets);
   const n = applyCorrections(bank, corrections);
@@ -540,9 +544,9 @@ async function boot() {
   state.bank = bank; state.sets = sets; state.corrections = corrections;
   state.concepts = concepts; state.conceptDoc = conceptDoc;
   state.history = history; state.historyDoc = historyDoc;
-  state.mistakes = mistakes; state.mistakes2 = mistakes2; state.mistakes3 = mistakes3; state.mistakes4 = mistakes4; state.mistakes5 = mistakes5;
+  state.mistakes = mistakes; state.mistakes2 = mistakes2; state.mistakes3 = mistakes3; state.mistakes4 = mistakes4; state.mistakes5 = mistakes5; state.mistakes6 = mistakes6;
   state.ready = true;
-  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length + mistakes3.length + mistakes4.length + mistakes5.length} 条错题录入，应用订正 ${n} 条`);
+  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length + mistakes3.length + mistakes4.length + mistakes5.length + mistakes6.length} 条错题录入，应用订正 ${n} 条`);
   render();
 }
 
