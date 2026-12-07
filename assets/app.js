@@ -6,7 +6,7 @@ const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'hi
 // 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
 
-const state = { bank: [], mistakes: [], mistakes2: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
+const state = { bank: [], mistakes: [], mistakes2: [], mistakes3: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -291,16 +291,23 @@ function renderConcepts() {
 function allMistakes() {
   const marked = review();
   const out = [];
-  const seen = new Set();
-  const push = (q, curated) => {
+  const curatedKeys = new Set();
+  const pushCurated = (q) => {
     const key = (q.type || '') + '|' + normalizeStem(q.stem);
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(curated ? { ...q, curated: true } : q);
+    curatedKeys.add(key);
+    out.push({ ...q, curated: true });
   };
-  for (const q of state.mistakes || []) push(q, true);
-  for (const q of state.mistakes2 || []) push(q, true);
-  for (const q of state.bank) if (marked[q.id]) push(q, false);
+  for (const q of state.mistakes || []) pushCurated(q);
+  for (const q of state.mistakes2 || []) pushCurated(q);
+  for (const q of state.mistakes3 || []) pushCurated(q);
+  const seen = new Set(curatedKeys);
+  for (const q of state.bank) {
+    if (!marked[q.id]) continue;
+    const key = (q.type || '') + '|' + normalizeStem(q.stem);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(q);
+  }
   return out;
 }
 
@@ -487,6 +494,9 @@ async function boot() {
   let mistakes2Doc = null;
   try { mistakes2Doc = await loadJSON(DATA + 'mistakes2.json'); } catch (e) { console.warn('无 mistakes2.json'); }
   const mistakes2 = ((mistakes2Doc && mistakes2Doc.questions) || []).map((q) => ({ ...q, batch: 2 }));
+  let mistakes3Doc = null;
+  try { mistakes3Doc = await loadJSON(DATA + 'mistakes3.json'); } catch (e) { console.warn('无 mistakes3.json'); }
+  const mistakes3 = ((mistakes3Doc && mistakes3Doc.questions) || []).map((q) => ({ ...q, batch: 3 }));
   sets.sort((a, b) => String(a.setId).localeCompare(String(b.setId)));
   const bank = mergeSets(sets);
   const n = applyCorrections(bank, corrections);
@@ -494,9 +504,9 @@ async function boot() {
   state.bank = bank; state.sets = sets; state.corrections = corrections;
   state.concepts = concepts; state.conceptDoc = conceptDoc;
   state.history = history; state.historyDoc = historyDoc;
-  state.mistakes = mistakes; state.mistakes2 = mistakes2;
+  state.mistakes = mistakes; state.mistakes2 = mistakes2; state.mistakes3 = mistakes3;
   state.ready = true;
-  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length} 条错题录入，应用订正 ${n} 条`);
+  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length + mistakes3.length} 条错题录入，应用订正 ${n} 条`);
   render();
 }
 
