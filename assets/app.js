@@ -6,7 +6,7 @@ const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'hi
 // 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
 
-const state = { bank: [], mistakes: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
+const state = { bank: [], mistakes: [], mistakes2: [], concepts: [], conceptDoc: null, conceptLesson: null, history: [], historyDoc: null, sets: [], corrections: [], view: 'single', mistakeType: null, q: '', ready: false };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -117,10 +117,15 @@ function groupByChapter(arr) {
   return out;
 }
 
-function questionListHTML(dated, undated, curated = []) {
+function questionListHTML(dated, undated, curatedGroups = []) {
   let html = buildToc(dated, undated) + groupByChapter(dated);
-  if (curated.length) {
-    html += `<h2 class="era" id="chapter-curated">错题录入（${curated.length} 题）</h2>` + curated.map(card).join('');
+  const marks = ['①', '②', '③', '④', '⑤'];
+  for (const g of curatedGroups) {
+    if (!g.items.length) continue;
+    const label = curatedGroups.length > 1
+      ? `错题录入 ${marks[g.batch - 1] || g.batch}（${g.items.length} 题）`
+      : `错题录入（${g.items.length} 题）`;
+    html += `<h2 class="era" id="chapter-curated-${g.batch}">${label}</h2>` + g.items.map(card).join('');
   }
   if (undated.length) {
     html += `<h2 class="era" id="chapter-pending">时间待确认（${undated.length} 题）</h2>` + undated.map(card).join('');
@@ -294,8 +299,20 @@ function allMistakes() {
     out.push(curated ? { ...q, curated: true } : q);
   };
   for (const q of state.mistakes || []) push(q, true);
+  for (const q of state.mistakes2 || []) push(q, true);
   for (const q of state.bank) if (marked[q.id]) push(q, false);
   return out;
+}
+
+function groupCurated(list) {
+  const groups = [];
+  for (const q of list) {
+    const b = q.batch || 1;
+    let g = groups.find((x) => x.batch === b);
+    if (!g) { g = { batch: b, items: [] }; groups.push(g); }
+    g.items.push(q);
+  }
+  return groups;
 }
 
 function mistakeCounts() {
@@ -344,6 +361,7 @@ function renderMistakeType() {
       .join(' ').toLowerCase().includes(k));
   }
   const curated = list.filter((q) => q.curated);
+  const curatedGroups = groupCurated(curated);
   const markedList = list.filter((q) => !q.curated);
   sortByTime(markedList);
   const dated = markedList.filter((q) => timeKey(q) !== null);
@@ -357,7 +375,7 @@ function renderMistakeType() {
   if (!list.length) {
     body = `<p class="empty">${state.q ? '没有匹配的错题。' : '这一题型还没有错题。做题时点卡片上的「记入错题」即可收录。'}</p>`;
   } else {
-    body = questionListHTML(dated, undated, curated);
+    body = questionListHTML(dated, undated, curatedGroups);
   }
   $('#list').innerHTML = head + body;
   $('#back-mistakes').onclick = () => {
@@ -426,9 +444,9 @@ function render() {
     html = `<p class="empty">${noneYet ? '还没有记入错题的题目。' : '没有匹配的题目。'}</p>`;
   } else {
     if (view === 'review') {
-      html = '<p class="history-intro">已记入错题的题目，按时间排列；录入题只记正确答案。</p>';
+      html = '<p class="history-intro">已记入错题的题目：标记题按时间排列，录入题按批次列出；录入题只记正确答案。</p>';
     }
-    html += questionListHTML(dated, undated, curated);
+    html += questionListHTML(dated, undated, groupCurated(curated));
   }
   $('#list').innerHTML = html;
   bindMarks();
@@ -465,7 +483,10 @@ async function boot() {
   const history = (historyDoc && historyDoc.events) || [];
   let mistakesDoc = null;
   try { mistakesDoc = await loadJSON(DATA + 'mistakes.json'); } catch (e) { console.warn('无 mistakes.json'); }
-  const mistakes = (mistakesDoc && mistakesDoc.questions) || [];
+  const mistakes = ((mistakesDoc && mistakesDoc.questions) || []).map((q) => ({ ...q, batch: 1 }));
+  let mistakes2Doc = null;
+  try { mistakes2Doc = await loadJSON(DATA + 'mistakes2.json'); } catch (e) { console.warn('无 mistakes2.json'); }
+  const mistakes2 = ((mistakes2Doc && mistakes2Doc.questions) || []).map((q) => ({ ...q, batch: 2 }));
   sets.sort((a, b) => String(a.setId).localeCompare(String(b.setId)));
   const bank = mergeSets(sets);
   const n = applyCorrections(bank, corrections);
@@ -473,9 +494,9 @@ async function boot() {
   state.bank = bank; state.sets = sets; state.corrections = corrections;
   state.concepts = concepts; state.conceptDoc = conceptDoc;
   state.history = history; state.historyDoc = historyDoc;
-  state.mistakes = mistakes;
+  state.mistakes = mistakes; state.mistakes2 = mistakes2;
   state.ready = true;
-  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length} 条错题录入，应用订正 ${n} 条`);
+  console.log(`已加载 ${sets.length} 套 / ${bank.length} 题 / ${concepts.length} 条概念 / ${history.length} 条党史 / ${mistakes.length + mistakes2.length} 条错题录入，应用订正 ${n} 条`);
   render();
 }
 
