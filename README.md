@@ -2,7 +2,7 @@
 
 在线地址：**https://chenantailing-cell.github.io/communist-party/**
 
-按四种题型浏览（单选 / 多选 / 填空 / 判断），每种题型内的小题按题目背景的历史时间先后排列；「时间轴」视图把四类混一起按年代串；「概念」按十一课归集概念；「党史」按时间串起建党以来的关键事件。「错题合集」把平时记下的题按四种题型归集：先看四种题型及各自错题数，点进去只看该题型的错题。按答题截图整理的「错题录入」分六批存在 `data/mistakes.json`、`data/mistakes2.json`、`data/mistakes3.json`、`data/mistakes4.json`、`data/mistakes5.json`、`data/mistakes6.json`，只出现在错题合集和待复习里，不并入四类题，也只记正确答案。每道错题带「错误次数」，默认 1 次，可在卡片上用 − / +1 调整，次数存浏览器本地。
+按四种题型浏览（单选 / 多选 / 填空 / 判断），每种题型内的小题按题目背景的历史时间先后排列；「时间轴」视图把四类混一起按年代串；「概念」按十一课归集概念；「党史」按时间串起建党以来的关键事件。「错题合集」把平时记下的题按四种题型归集：先看四种题型及各自错题数，点进去只看该题型的错题。按答题截图整理的「错题录入」分七批存在 `data/mistakes.json`、`data/mistakes2.json`、`data/mistakes3.json`、`data/mistakes4.json`、`data/mistakes5.json`、`data/mistakes6.json`、`data/mistakes7.json`，只出现在错题合集和待复习里，不并入四类题，也只记正确答案。每道错题带「错误次数」，默认 1 次，可在卡片上用 − / +1 调整，次数存浏览器本地。
 
 ## 目录
 
@@ -20,6 +20,7 @@ data/mistakes3.json 「错题录入③」：按第三张截图整理的错题，
 data/mistakes4.json 「错题录入④」：按第四张截图整理的错题，同样只进错题合集
 data/mistakes5.json 「错题录入⑤」：按第五张截图整理的错题，同样只进错题合集
 data/mistakes6.json 「错题录入⑥」：按第六张截图整理的错题，同样只进错题合集
+data/mistakes7.json 「错题录入⑦」：按第七张截图整理的错题，同样只进错题合集
 source/md2json.py   把 markdown 题库转成 sets/*.json
 source/党课题库.md   题库源文件（唯一手工维护的地方）
 source/concepts2json.py  概念 md → data/concepts.json
@@ -111,7 +112,7 @@ CHANGELOG.md        每套一行流水账
 
 ## 加错题录入（按截图整理）
 
-「错题录入」是独立数据，按批次存在 `data/mistakes.json`、`data/mistakes2.json`、`data/mistakes3.json`、`data/mistakes4.json`、`data/mistakes5.json`、`data/mistakes6.json`，只在「错题合集 / 待复习」里显示，不并入四类题，也不写入浏览器标记。
+「错题录入」是独立数据，按批次存在 `data/mistakes.json`、`data/mistakes2.json`、`data/mistakes3.json`、`data/mistakes4.json`、`data/mistakes5.json`、`data/mistakes6.json`、`data/mistakes7.json`，只在「错题合集 / 待复习」里显示，不并入四类题，也不写入浏览器标记。
 
 ```json
 {
@@ -132,7 +133,7 @@ CHANGELOG.md        每套一行流水账
 }
 ```
 
-- 错题录入按批次分文件：`data/mistakes.json` 是第一批（页面显示「错题录入 ①」），`data/mistakes2.json` 是第二批（「错题录入 ②」），`data/mistakes3.json` 是第三批（「错题录入 ③」），`data/mistakes4.json` 是第四批（「错题录入 ④」），`data/mistakes5.json` 是第五批（「错题录入 ⑤」），`data/mistakes6.json` 是第六批（「错题录入 ⑥」）；六批都只在错题合集 / 待复习里出现。
+- 错题录入按批次分文件：`data/mistakes.json` 是第一批（页面显示「错题录入 ①」），`data/mistakes2.json` 是第二批（「错题录入 ②」），`data/mistakes3.json` 是第三批（「错题录入 ③」），`data/mistakes4.json` 是第四批（「错题录入 ④」），`data/mistakes5.json` 是第五批（「错题录入 ⑤」），`data/mistakes6.json` 是第六批（「错题录入 ⑥」），`data/mistakes7.json` 是第七批（「错题录入 ⑦」）；七批都只在错题合集 / 待复习里出现。
 - `answer`：单选 / 多选写字母（多选如 `"ABC"`），判断写 `正确` / `错误`，填空写答案文本。
 - 同一道题在四类题里已有答案且与截图不一致时，以录入数据为准，题库原文件不动。
 - 录入题在卡片上不显示「记入错题」按钮，只显示「仅记正确答案」。
@@ -160,6 +161,6 @@ python -m http.server 8123
 
 - 静态站：不能在线改答案。发现错题改 `data/corrections.json`（按 id 覆盖字段），旧套题保持原样。
 - 「记入错题」的标记和每题的「错误次数」都存在浏览器本地（localStorage），换设备不跟随；「错题合集」与「待复习」是同一批标记的两种看法——前者按题型分组，后者按时间平铺。
-- 错题合集 = 本地标记题 + `data/mistakes.json` / `data/mistakes2.json` / `data/mistakes3.json` / `data/mistakes4.json` / `data/mistakes5.json` / `data/mistakes6.json` 的录入题；录入题只记正确答案，卡片上没有标记按钮，页面按「错题录入 ① / ② / ③ / ④ / ⑤ / ⑥」分批显示。
+- 错题合集 = 本地标记题 + `data/mistakes.json` / `data/mistakes2.json` / `data/mistakes3.json` / `data/mistakes4.json` / `data/mistakes5.json` / `data/mistakes6.json` / `data/mistakes7.json` 的录入题；录入题只记正确答案，卡片上没有标记按钮，页面按「错题录入 ① / ② / ③ / ④ / ⑤ / ⑥ / ⑦」分批显示。
 - 错题卡片显示「错误 N 次」，默认 1 次；点「+1」记一次新错误，点「−」纠正手滑。次数按题目 id 存在 `localStorage` 的 `dangke.wrong.v1`，换设备不跟随。
 - 错题合集只统计四类题（单选 / 多选 / 填空 / 判断）；在概念、党史卡片上标记的条目不会进入错题合集。
