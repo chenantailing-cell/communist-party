@@ -5,6 +5,7 @@ const MISTAKE_TYPES = ['single', 'multiple', 'blank', 'judge'];
 const TABS = ['single', 'multiple', 'blank', 'judge', 'mistakes', 'concept', 'history', 'timeline', 'review'];
 // 错题合集与「待复习」共用同一套本地标记；沿用旧键，已在用的标记不会丢。
 const REVIEW_KEY = 'dangke.review.v1';
+const REVIEW_CLEARED_KEY = 'dangke.review.cleared.v2';
 // 每道错题的答错次数，按题目 id 存本地；默认 1 次。
 const WRONG_KEY = 'dangke.wrong.v1';
 
@@ -74,6 +75,14 @@ function applyCorrections(bank, corrections) {
 
 const review = () => { try { return JSON.parse(localStorage.getItem(REVIEW_KEY) || '{}'); } catch (e) { return {}; } };
 const saveReview = (o) => localStorage.setItem(REVIEW_KEY, JSON.stringify(o));
+
+function clearLegacyReviewOnce() {
+  try {
+    if (localStorage.getItem(REVIEW_CLEARED_KEY)) return;
+    localStorage.removeItem(REVIEW_KEY);
+    localStorage.setItem(REVIEW_CLEARED_KEY, '1');
+  } catch (e) { /* 隐私模式等场景忽略 */ }
+}
 const wrongCounts = () => { try { return JSON.parse(localStorage.getItem(WRONG_KEY) || '{}'); } catch (e) { return {}; } };
 const saveWrongCounts = (o) => localStorage.setItem(WRONG_KEY, JSON.stringify(o));
 const wrongCount = (id) => { const n = wrongCounts()[id]; return Number.isFinite(n) ? n : 1; };
@@ -147,16 +156,13 @@ function card(q) {
   const opts = (q.options || []).length
     ? `<ul class="opts">${q.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
   const marked = !!review()[q.id];
-  let markLabel = marked ? '已记入错题' : '记入错题';
-  if (marked && (state.view === 'mistakes' || state.view === 'review')) {
-    markLabel = state.view === 'review' ? '移出待复习' : '移出错题';
-  }
+  const markLabel = marked ? '移出复习' : '标记复习';
   const meta = q.curated
     ? `<span>第 ${esc(q.no)} 题</span>`
     : `<span>${esc(q.setId)} · 第 ${esc(q.no)} 题</span>`;
   const markBtn = q.curated
     ? `<span class="badge muted" title="按答题截图录入，只记正确答案">仅记正确答案</span>`
-    : `<button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出错题合集' : '答错或拿不准时记入错题合集'}">${markLabel}</button>`;
+    : `<button class="mark${marked ? ' on' : ''}" title="${marked ? '点击移出待复习' : '标记到待复习（不计入错题合集）'}">${markLabel}</button>`;
   const n = wrongCount(q.id);
   const counter = (state.view === 'mistakes' || state.view === 'review')
     ? `<span class="wrong" title="答错次数；点 − / +1 调整">
@@ -303,14 +309,8 @@ function renderConcepts() {
 }
 
 function allMistakes() {
-  const marked = review();
   const out = [];
-  const curatedKeys = new Set();
-  const pushCurated = (q) => {
-    const key = (q.type || '') + '|' + normalizeStem(q.stem);
-    curatedKeys.add(key);
-    out.push({ ...q, curated: true });
-  };
+  const pushCurated = (q) => out.push({ ...q, curated: true });
   for (const q of state.mistakes || []) pushCurated(q);
   for (const q of state.mistakes2 || []) pushCurated(q);
   for (const q of state.mistakes3 || []) pushCurated(q);
@@ -318,15 +318,12 @@ function allMistakes() {
   for (const q of state.mistakes5 || []) pushCurated(q);
   for (const q of state.mistakes6 || []) pushCurated(q);
   for (const q of state.mistakes7 || []) pushCurated(q);
-  const seen = new Set(curatedKeys);
-  for (const q of state.bank) {
-    if (!marked[q.id]) continue;
-    const key = (q.type || '') + '|' + normalizeStem(q.stem);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(q);
-  }
   return out;
+}
+
+function markedQuestions() {
+  const marked = review();
+  return state.bank.filter((q) => marked[q.id]);
 }
 
 function groupCurated(list) {
@@ -351,8 +348,8 @@ function renderMistakeIndex() {
   const counts = mistakeCounts();
   const total = MISTAKE_TYPES.reduce((n, t) => n + counts[t], 0);
   const intro = total
-    ? `共 ${total} 题错题（录入 + 标记），按四种题型归集；点题型查看。`
-    : '还没有错题。做题时点卡片上的「记入错题」，答错或拿不准的题就会收进这里，再按题型回看。';
+    ? `共 ${total} 题错题（上传录入），按四种题型归集；点题型查看。`
+    : '还没有错题。上传的答题截图整理后会收进这里，再按题型回看。';
   let html = `<p class="history-intro">${esc(intro)}</p><div class="lesson-index">`;
   MISTAKE_TYPES.forEach((t, i) => {
     const n = counts[t];
@@ -398,7 +395,7 @@ function renderMistakeType() {
   </div>`;
   let body;
   if (!list.length) {
-    body = `<p class="empty">${state.q ? '没有匹配的错题。' : '这一题型还没有错题。做题时点卡片上的「记入错题」即可收录。'}</p>`;
+    body = `<p class="empty">${state.q ? '没有匹配的错题。' : '这一题型还没有上传的错题。'}</p>`;
   } else {
     body = questionListHTML(dated, undated, curatedGroups);
   }
@@ -461,31 +458,26 @@ function render() {
   if (view === 'concept') { renderConcepts(); return; }
   if (view === 'mistakes') { renderMistakes(); return; }
   if (view === 'history') { renderHistory(); return; }
-  let list = view === 'review' ? allMistakes() : state.bank.slice();
+  let list = view === 'review' ? markedQuestions() : state.bank.slice();
   if (TYPE[view]) list = list.filter((q) => q.type === view);
   if (state.q) {
     const k = state.q.toLowerCase();
     list = list.filter((q) => [q.stem, q.answer, q.explain, (q.options || []).join(' '), (q.tags || []).join(' ')]
       .join(' ').toLowerCase().includes(k));
   }
-  let curated = [];
-  if (view === 'review') {
-    curated = list.filter((q) => q.curated);
-    list = list.filter((q) => !q.curated);
-  }
   sortByTime(list);
   const dated = list.filter((q) => timeKey(q) !== null);
   const undated = list.filter((q) => timeKey(q) === null);
 
   let html = '';
-  if (!list.length && !curated.length) {
+  if (!list.length) {
     const noneYet = view === 'review' && !state.q;
-    html = `<p class="empty">${noneYet ? '还没有记入错题的题目。' : '没有匹配的题目。'}</p>`;
+    html = `<p class="empty">${noneYet ? '还没有标记复习的题目。点题卡上的「标记复习」即可加入这里。' : '没有匹配的题目。'}</p>`;
   } else {
     if (view === 'review') {
-      html = '<p class="history-intro">已记入错题的题目：标记题按时间排列，录入题按批次列出；录入题只记正确答案。</p>';
+      html = '<p class="history-intro">标记复习的题目，按时间排列；错题合集只显示上传的录入题。</p>';
     }
-    html += questionListHTML(dated, undated, groupCurated(curated));
+    html += questionListHTML(dated, undated);
   }
   $('#list').innerHTML = html;
   bindMarks();
@@ -578,6 +570,7 @@ function initNav() {
   });
 }
 
+clearLegacyReviewOnce();
 initNav();
 render();
 boot();
