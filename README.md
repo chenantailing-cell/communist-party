@@ -171,6 +171,6 @@ python -m http.server 8123
 
 - 静态站：不能在线改答案。发现错题改 `data/corrections.json`（按 id 覆盖字段），旧套题保持原样。
 - 「标记复习」和每题的「错误次数」都存在浏览器本地（localStorage），换设备不跟随；「标记复习」只进「待复习」，不进错题合集。2026-12-08 起旧标记已清空一次。
-- 错题合集 = `data/mistakes.json` / `data/mistakes2.json` / `data/mistakes3.json` / `data/mistakes4.json` / `data/mistakes5.json` / `data/mistakes6.json` / `data/mistakes7.json` / `data/mistakes8.json` / `data/mistakes9.json` / `data/mistakes10.json` / `data/mistakes11.json` / `data/mistakes12.json` / `data/mistakes13.json` / `data/mistakes14.json` / `data/mistakes15.json` / `data/mistakes16.json` / `data/mistakes17.json` / `data/mistakes18.json` 的录入题，不含本地标记题；录入题只记正确答案，卡片上没有标记按钮，页面按「错题录入 ① / ② / ③ / ④ / ⑤ / ⑥ / ⑦ / ⑧ / ⑨ / ⑩ / ⑪ / ⑫ / ⑬ / ⑭ / ⑮ / ⑯ / ⑰ / ⑱」分批显示。
+- 错题合集 = `data/mistakes.json` / `data/mistakes2.json` / `data/mistakes3.json` / `data/mistakes4.json` / `data/mistakes5.json` / `data/mistakes6.json` / `data/mistakes7.json` / `data/mistakes8.json` / `data/mistakes9.json` / `data/mistakes10.json` / `data/mistakes11.json` / `data/mistakes12.json` / `data/mistakes13.json` / `data/mistakes14.json` / `data/mistakes15.json` / `data/mistakes16.json` / `data/mistakes17.json` / `data/mistakes18.json` / `data/mistakes19.json` 的录入题，不含本地标记题；录入题只记正确答案，卡片上没有标记按钮，页面按「错题录入 ① / ② / ③ / ④ / ⑤ / ⑥ / ⑦ / ⑧ / ⑨ / ⑩ / ⑪ / ⑫ / ⑬ / ⑭ / ⑮ / ⑯ / ⑰ / ⑱ / ⑲」分批显示。
 - 错题卡片显示「错误 N 次」，默认 1 次；点「+1」记一次新错误，点「−」纠正手滑。次数按题目 id 存在 `localStorage` 的 `dangke.wrong.v1`，换设备不跟随。
 - 错题合集只统计四类题（单选 / 多选 / 填空 / 判断）；在概念、党史卡片上标记的条目不会进入错题合集。
